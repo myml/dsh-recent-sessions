@@ -6,6 +6,7 @@ DSH Web GUI 客户端插件：在侧栏**工作区浏览器上方**显示「最�
 
 - **宽栏**：36px 小节头「最近使用 / Recent」+ 初始 N 行（标题、工作区名、相对时间，如「2小时」），样式沿用原生工作区浏览器的 36px 节头 / 32px 行 / 原生 token（`--dsw-alias-*`），与下方「工作区」节头对齐。N 由配置项决定，默认 5。
 - **列表底部展开按钮**：还有会话未显示时，列表下方显示一个图标按钮（向下箭头）；每次点击再显示 5 个，仍有隐藏会话时按钮继续显示，全部显示后隐藏。展开数量只保存在当前页面的组件状态里，刷新后恢复为配置的初始数量。
+- **定时任务触发的会话也计入最近使用**：DSH 原生会话列表只把来源为「用户」的消息算进 `updatedAt`，定时提醒消息来源是 `schedule`，所以不会自动刷新会话时间。插件额外通过现有 `schedule.catalog()` 只读查询读取各定时任务最近一次已送达回执（`lastDelivery.deliveredAt`），把目标会话的最近活动时间合并进排序和「×分钟前」显示；并跟随 `schedule/changed` 事件即时刷新。没有 `schedule/catalog` 权限、没有定时任务或旧版 Host 不支持回执时，自动退回原生 `updatedAt` 行为。
 - **窄栏（rail）**：N 个圆形头像 chip（标题首字），点击同样打开会话；当前会话 chip 有描边高亮。窄栏同样支持上述展开按钮。
 - 状态标记复用原生 `StateDot` 组件（与下方工作区会话行同一组件）：运行中 = 旋转 spinner，等待审批/回答/计划待审 = 警示色圆点，子智能体运行中 = spinner，完成未读 = 成功色圆点，空闲 = 不显示（与原生行一致）；等待交互时行尾显示紧凑文案（「待审批」等）代替相对时间。
 - 当前主视图会话整行高亮。
@@ -25,11 +26,12 @@ DSH Web GUI 客户端插件：在侧栏**工作区浏览器上方**显示「最�
 
 ## 行为与复用
 
-- 数据来源全部是现有 store：`useSessions`（`byId` 投影，排除 blank/已归档，子代理默认排除（可开关打开），按 `updatedAt` 降序排列，初始显示 N 条，N 来自配置，展开状态由组件内 `visibleCount` 临时保存）+ `useWorkspaces`（工作区名匹配 `cwd`）+ `useSessionStatus`（状态 map，与原生行同一判定路径）；展开按钮只在还有隐藏会话时渲染，不写入任何持久化存储。
+- 数据来源：`useSessions`（`byId` 投影，排除 blank/已归档，子代理默认排除（可开关打开），按 `updatedAt` 降序排列，初始显示 N 条，N 来自配置，展开状态由组件内 `visibleCount` 临时保存）+ `useWorkspaces`（工作区名匹配 `cwd`）+ `useSessionStatus`（状态 map，与原生行同一判定路径）+ 可选 `schedule.catalog()`（只读：每会话取 `max(session.updatedAt, 最近一次定时送达的 deliveredAt)`；展开按钮只在还有隐藏会话时渲染，不写入任何持久化存储）。
+- 定时任务只有在任务仍在 Host 目录中且带有 `lastDelivery` 时才能从目录取回时间；删除任务后该会话会退回原生 `updatedAt`。这是 DSH 当前把 `schedule` 来源排除在 `sessionListMetadata.lastPromptAt` 之外的客户端补足方案，长期根治可在 DSH 原生列表元数据中把定时送达纳入时间。
 - 打开会话走**现有** `uiWorkspace.openSession(id)` 通道（与原生浏览器会话行的点击路径相同），不新增任何协议/服务。
 - 列表通过 portal 渲染到 `regionArea`（`[data-slot="sidebar.workspaces"]` 出口的同级 flex 列）内、浏览器出口之前；宿主节点由 MutationObserver 跟随浏览器重挂载自动归位；插件卸载时宿主节点移除，不留 DOM。
 - 入口注册在 `sidebar.footer.action`（list 槽，安全，不挤占 single 槽的浏览器本体）。
-- 纯只读 + 导航：无网络请求、无文件读写。
+- 只读 + 导航：无文件读写、不新增协议/服务；除可选的 `schedule.catalog()` 只读查询和现有 `schedule/changed` 订阅外不发请求。
 
 ## 安装
 
